@@ -93,7 +93,11 @@ internal fun BrowseEvents(
                 EventIcon(R.drawable.filter, size = 24, description = "Filter event")
             }
         }
-        EventChips(listOf("Semua", "Trail run", "Road run"), type) { type = it }
+        val typeOptions = remember(catalog) {
+            listOf("Semua") + catalog.map { it.type }.filter { it.isNotBlank() }.distinct()
+                .ifEmpty { listOf("Trail run", "Road run") }
+        }
+        EventChips(typeOptions, type) { type = it }
         feedback()
         if (catalog.isNotEmpty()) EventCaption("${events.size} event")
         events.forEachIndexed { index, event ->
@@ -110,6 +114,7 @@ internal fun BrowseEvents(
 internal fun SearchEvents(
     query: String,
     recent: List<String>,
+    categoryTypes: List<String> = listOf("10K", "30K", "50K"),
     onBack: () -> Unit,
     onSearch: (String) -> Unit,
     onDistance: (String) -> Unit
@@ -163,7 +168,9 @@ internal fun SearchEvents(
             }
         }
         EventPanel("Jelajahi berdasarkan jarak") {
-            EventChips(listOf("10K", "30K", "50K"), "", onSelect = onDistance)
+            if (categoryTypes.isNotEmpty()) {
+                EventChips(categoryTypes, "", onSelect = onDistance)
+            }
             EventBody("Cari nama event atau kota. Filter membantu memilih tanggal dan anggaran.")
         }
     }
@@ -182,7 +189,7 @@ internal fun SearchResults(
     catalog: List<TrailEvent> = trailEvents
 ) {
     val results = filters.results(query, catalog)
-    val chips = listOf(filters.region, filters.distance, if (filters.month.isEmpty()) "" else "Nov 2026")
+    val chips = listOf(filters.region, filters.distance, filters.month)
         .filter { it.isNotEmpty() }
         .ifEmpty { listOfNotNull(filters.type.takeIf { it.isNotEmpty() }) }
     EventScreen(if (results.isEmpty()) "Hasil kosong" else "Hasil pencarian", onBack, bottomBar = bottomBar) {
@@ -223,26 +230,39 @@ internal fun FilterEvents(
     catalog: List<TrailEvent> = trailEvents,
     query: String,
     filters: EventFilters,
+    categoryTypes: List<String> = listOf("10K", "30K", "50K"),
     onBack: () -> Unit,
     onApply: (EventFilters) -> Unit
 ) {
     var draft by rememberSaveable(stateSaver = EventFiltersSaver) { mutableStateOf(filters) }
     val count = draft.results(query, catalog).size
+    val regionOptions = remember(catalog) {
+        catalog.map { it.region }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val typeOptions = remember(catalog) {
+        listOf("Semua") + catalog.map { it.type }.filter { it.isNotBlank() }.distinct()
+            .ifEmpty { listOf("Trail run", "Road run") }
+    }
+    val monthOptions = remember(catalog) {
+        catalog.map { it.month }.filter { it.isNotBlank() }.distinct()
+    }
     EventScreen("Filter event", onBack, bottomBar = {
         EventFooter("Tampilkan $count event", { onApply(draft) })
     }) {
         EventTitle("Lari sesuai rencanamu.")
-        EventDropdown("Lokasi", draft.region, listOf("Bali", "Yogyakarta")) { draft = draft.copy(region = it) }
+        EventDropdown("Lokasi", draft.region, regionOptions) { draft = draft.copy(region = it) }
         EventPanel("Jenis event") {
-            EventChips(listOf("Semua", "Trail run", "Road run"), draft.type.ifEmpty { "Semua" }) {
+            EventChips(typeOptions, draft.type.ifEmpty { "Semua" }) {
                 draft = draft.copy(type = it.takeUnless { type -> type == "Semua" }.orEmpty())
             }
         }
         EventPanel("Jarak lomba") {
-            EventChips(listOf("10K", "30K", "50K"), draft.distance) {
-                draft = draft.copy(distance = it.takeUnless { distance -> distance == draft.distance }.orEmpty())
+            if (categoryTypes.isNotEmpty()) {
+                EventChips(categoryTypes, draft.distance) {
+                    draft = draft.copy(distance = it.takeUnless { distance -> distance == draft.distance }.orEmpty())
+                }
             }
-            EventDropdown("Bulan event", draft.month, listOf(baliTrailRun.month)) { draft = draft.copy(month = it) }
+            EventDropdown("Bulan event", draft.month, monthOptions) { draft = draft.copy(month = it) }
         }
         EventPanel("Harga pendaftaran") {
             EventChips(EventPrice.entries.map { it.label }, draft.price?.label.orEmpty()) { label ->

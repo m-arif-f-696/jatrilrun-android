@@ -259,7 +259,7 @@ private fun EventTabs(active: String, onInfo: () -> Unit, onRoute: () -> Unit, o
 }
 
 @Composable
-private fun InfoRow(icon: Int, label: String, value: String) {
+internal fun InfoRow(icon: Int, label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         EventIcon(icon, tint = JatrilrunTheme.colors.textBrand)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -270,4 +270,4 @@ private fun InfoRow(icon: Int, label: String, value: String) {
 }
 
 @Composable
-private fun InfoDivider() = HorizontalDivider(color = JatrilrunTheme.colors.border)
+internal fun InfoDivider() = HorizontalDivider(color = JatrilrunTheme.colors.border)

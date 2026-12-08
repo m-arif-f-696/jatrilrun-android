@@ -9,9 +9,13 @@ import java.util.Locale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jatrilrun.data.remote.api.ApiService
-import com.example.jatrilrun.data.remote.dto.EventDto
 import com.example.jatrilrun.data.remote.dto.CategoryDto
+import com.example.jatrilrun.data.remote.dto.CategoryTypeDto
+import com.example.jatrilrun.data.remote.dto.EventDto
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -27,20 +31,69 @@ sealed interface ServerEventState {
 class ServerEventViewModel @Inject constructor(private val api: ApiService) : ViewModel() {
     private val _state = MutableStateFlow<ServerEventState>(ServerEventState.Loading)
     val state = _state.asStateFlow()
+    private val _categoryTypes = MutableStateFlow<List<CategoryTypeDto>>(emptyList())
+    val categoryTypes = _categoryTypes.asStateFlow()
     val detail = mutableStateOf<EventDto?>(null)
     val detailError = mutableStateOf<String?>(null)
 
-    init { reload() }
+    init {
+        reload()
+        loadCategoryTypes()
+    }
+
+    fun loadCategoryTypes() = viewModelScope.launch {
+        runCatching { api.categoryTypes() }
+            .getOrNull()
+            ?.takeIf { it.isSuccessful }
+            ?.body()
+            ?.data
+            ?.sortedBy { it.distanceKm ?: Double.MAX_VALUE }
+            ?.let { _categoryTypes.value = it }
+    }
 
     fun reload() = viewModelScope.launch {
         _state.value = ServerEventState.Loading
+        if (_categoryTypes.value.isEmpty()) loadCategoryTypes()
         _state.value = try {
-            val response = api.events()
-            if (response.isSuccessful) ServerEventState.Ready(response.body()?.data.orEmpty())
-            else ServerEventState.Error("Server mengembalikan status ${response.code()}.")
+            val response = api.events(phase = "upcoming", perPage = 50)
+            if (response.isSuccessful) {
+                val activeEvents = response.body()?.data.orEmpty()
+                    .filter { event ->
+                        val isCompleted = event.phase.equals("completed", ignoreCase = true) ||
+                            event.status.equals("completed", ignoreCase = true)
+                        val isInactive = event.status.equals("cancelled", ignoreCase = true) ||
+                            event.status.equals("draft", ignoreCase = true)
+                        !isCompleted && !isInactive
+                    }
+
+                // List endpoint tidak menyertakan harga/kuota kategori, jadi lengkapi dari detail event.
+                val enriched = enrichEventDetails(activeEvents)
+                ServerEventState.Ready(enriched)
+            } else {
+                ServerEventState.Error("Server mengembalikan status ${response.code()}.")
+            }
         } catch (error: Exception) {
             ServerEventState.Error(error.localizedMessage ?: "Tidak dapat terhubung ke server.")
         }
+    }
+
+    private suspend fun enrichEventDetails(events: List<EventDto>): List<EventDto> = coroutineScope {
+        events.map { event ->
+            async {
+                val needsDetail = !event.slug.isNullOrBlank() &&
+                    event.categories.orEmpty().any { it.price == null }
+                if (!needsDetail) {
+                    event
+                } else {
+                    runCatching { api.event(event.slug!!) }
+                        .getOrNull()
+                        ?.takeIf { it.isSuccessful }
+                        ?.body()
+                        ?.data
+                        ?: event
+                }
+            }
+        }.awaitAll()
     }
 
     fun open(slug: String) = viewModelScope.launch {
@@ -75,9 +128,10 @@ internal fun EventDto.toListing(): TrailEvent {
             "run" -> "Road run"
             else -> "Virtual"
         },
-        distances = options.mapNotNull { it.type?.name },
+        distances = options.mapNotNull { it.type?.name }.distinct(),
         minimumPrice = options.mapNotNull { it.price?.toInt() }.minOrNull() ?: 0,
         image = if (trail) R.drawable.event_trail else R.drawable.event_road,
+        imageUrl = bannerImage?.takeIf { it.isNotBlank() },
         serverSlug = slug,
         serverDate = date?.let { SimpleDateFormat("d MMM yyyy", locale).format(it) } ?: "Jadwal belum tersedia",
         serverMonth = date?.let { SimpleDateFormat("MMMM yyyy", locale).format(it) },
@@ -118,7 +172,29 @@ internal fun ServerEventDetail(
         val error = viewModel.detailError.value
         if (event != null) {
             EventListingCard(event.toListing(), onClick = null)
-            event.description?.let { EventBody(it) }
+            EventPanel("Info event") {
+                InfoDivider()
+                InfoRow(R.drawable.calendar, "Tanggal & start", formatEventStartDateTime(event.startDate))
+                InfoDivider()
+                InfoRow(
+                    R.drawable.pin,
+                    "Lokasi",
+                    event.startLocation?.takeIf { it.isNotBlank() } ?: "Lokasi belum tersedia"
+                )
+                event.organizer?.name?.takeIf { it.isNotBlank() }?.let { organizerName ->
+                    val organizerValue = listOfNotNull(
+                        organizerName,
+                        event.organizer.email?.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ")
+                    InfoDivider()
+                    InfoRow(R.drawable.shield, "Penyelenggara", organizerValue)
+                }
+            }
+            event.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                EventPanel("Deskripsi") {
+                    EventBody(desc)
+                }
+            }
             EventHeading("Kategori lomba")
             event.categories.orEmpty().forEach { category ->
                 EventPanel(category.type?.name ?: "Kategori") {
@@ -135,4 +211,19 @@ internal fun ServerEventDetail(
             EventCaption("Memuat detail event...")
         }
     }
+}
+
+private fun formatEventStartDateTime(startDate: String?): String {
+    if (startDate.isNullOrBlank()) return "Jadwal belum tersedia"
+    val parsedDate = runCatching {
+        SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(startDate.take(10))
+    }.getOrNull() ?: return "Jadwal belum tersedia"
+    val locale = Locale.forLanguageTag("id-ID")
+    val datePart = SimpleDateFormat("EEEE, d MMMM yyyy", locale).format(parsedDate)
+    val timePart = startDate
+        .takeIf { it.length >= 16 && it[10] == 'T' }
+        ?.substring(11, 16)
+        ?.replace(':', '.')
+        ?.let { "$it WIB" }
+    return listOfNotNull(datePart, timePart).joinToString(" · ")
 }

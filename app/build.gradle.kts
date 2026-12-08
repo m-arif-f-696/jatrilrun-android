@@ -70,6 +70,13 @@ dependencies {
     // DataStore
     implementation(libs.datastore.preferences)
 
+    // Image Loading
+    implementation(libs.coil.compose)
+    implementation(libs.coil.svg)
+
+    // QR Code Generator
+    implementation(libs.zxing.core)
+
     // Testing
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

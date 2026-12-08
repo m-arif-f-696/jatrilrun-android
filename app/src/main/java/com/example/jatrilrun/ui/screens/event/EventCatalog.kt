@@ -29,7 +29,8 @@ internal data class TrailEvent(
     val serverSlug: String? = null,
     val serverDate: String? = null,
     val serverMonth: String? = null,
-    val registrationLabel: String? = null
+    val registrationLabel: String? = null,
+    val imageUrl: String? = null
 ) {
     val shortDate get() = serverDate ?: "$day Nov"
     val month get() = serverMonth ?: "November 2026"

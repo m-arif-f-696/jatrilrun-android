@@ -18,6 +18,7 @@ import java.util.Locale
 fun ParticipantScreen(
     initial: ParticipantForm = ParticipantForm(),
     requiresServerProfile: Boolean = false,
+    isLoadingProfile: Boolean = false,
     onBack: () -> Unit,
     onContinue: (ParticipantForm) -> Unit
 ) {
@@ -33,6 +34,20 @@ fun ParticipantScreen(
     var idCardType by rememberSaveable { mutableStateOf(initial.idCardType) }
     var bloodType by rememberSaveable { mutableStateOf(initial.bloodType) }
     var submitted by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(initial) {
+        if (fullName.isBlank() && initial.fullName.isNotBlank()) fullName = initial.fullName
+        if (bibName.isBlank() && initial.bibName.isNotBlank()) bibName = initial.bibName
+        if (email.isBlank() && initial.email.isNotBlank()) email = initial.email
+        if (phone.isBlank() && initial.phone.isNotBlank()) phone = initial.phone
+        if (birthDate.isBlank() && initial.birthDate.isNotBlank()) birthDate = initial.birthDate
+        if (gender.isBlank() && initial.gender.isNotBlank()) gender = initial.gender
+        if (jersey.isBlank() && initial.jersey.isNotBlank()) jersey = initial.jersey
+        if (community.isBlank() && initial.community.isNotBlank()) community = initial.community
+        if (idCard.isBlank() && initial.idCard.isNotBlank()) idCard = initial.idCard
+        if (idCardType.isBlank() && initial.idCardType.isNotBlank()) idCardType = initial.idCardType
+        if (bloodType.isBlank() && initial.bloodType.isNotBlank()) bloodType = initial.bloodType
+    }
     val bibInvalid = bibName.isBlank() || bibName.length > 12
     val emailInvalid = !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()
     val phoneInvalid = phone.isBlank() || (requiresServerProfile && phone.length > 15)
@@ -61,6 +76,9 @@ fun ParticipantScreen(
         RegistrationStepper(step = 1, label = "1 dari 4 · Data peserta")
         EventTitle("Kenalkan dirimu.")
         EventBody("Data ini digunakan untuk BIB, jersey, dan konfirmasi event.")
+        if (isLoadingProfile) {
+            EventCaption("Mengambil data profil dari server...")
+        }
         if (submitted && invalidCount > 0) {
             EventNotice("Ada $invalidCount data yang perlu diperiksa",
                 "Periksa kolom yang ditandai. Data lain tetap tersimpan.", warning = true)
@@ -112,6 +130,13 @@ fun EmergencyContactScreen(
     var phone by rememberSaveable { mutableStateOf(initial.phone) }
     var medical by rememberSaveable { mutableStateOf(initial.medical) }
     var submitted by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(initial) {
+        if (name.isBlank() && initial.name.isNotBlank()) name = initial.name
+        if (relation.isBlank() && initial.relation.isNotBlank()) relation = initial.relation
+        if (phone.isBlank() && initial.phone.isNotBlank()) phone = initial.phone
+        if (medical.isBlank() && initial.medical.isNotBlank()) medical = initial.medical
+    }
     val nameInvalid = name.isBlank()
     val relationInvalid = relation.isBlank()
     val phoneInvalid = phone.filter(Char::isDigit).length < 10

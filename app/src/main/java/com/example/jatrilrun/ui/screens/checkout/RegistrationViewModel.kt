@@ -37,6 +37,8 @@ class RegistrationViewModel @Inject constructor(
     val tickets: StateFlow<List<RacePass>> = ticketStore.tickets
     private val _submitState = MutableStateFlow<LiveRegistrationState>(LiveRegistrationState.Idle)
     val submitState = _submitState.asStateFlow()
+    private val _profileLoading = MutableStateFlow(false)
+    val profileLoading = _profileLoading.asStateFlow()
 
     /** Dipanggil dari layar Pilih kategori. Pendaftaran yang sudah lunas tidak membawa data lama. */
     fun selectCategory(distance: String) {
@@ -65,6 +67,69 @@ class RegistrationViewModel @Inject constructor(
 
     fun acceptConsent() = _draft.update { it.copy(consentAccepted = true) }
 
+    fun loadServerProfileIfNeeded() = viewModelScope.launch {
+        val current = _draft.value
+        if (current.serverEventId.isBlank()) return@launch
+        val p = current.participant
+        if (p.fullName.isNotBlank() && p.idCard.isNotBlank()) return@launch
+
+        _profileLoading.value = true
+        try {
+            val profileResp = runCatching { api.profile() }.getOrNull()
+            val profile = profileResp?.takeIf { it.isSuccessful }?.body()?.data
+            val sessionUser = if (profile?.name.isNullOrBlank() || profile?.email.isNullOrBlank()) {
+                runCatching { api.session() }.getOrNull()?.takeIf { it.isSuccessful }?.body()?.data
+            } else null
+
+            val resolvedName = profile?.name?.takeIf { it.isNotBlank() } ?: sessionUser?.name.orEmpty()
+            val resolvedEmail = profile?.email?.takeIf { it.isNotBlank() } ?: sessionUser?.email.orEmpty()
+            val resolvedPhone = profile?.phoneNumber.orEmpty()
+            val formattedBirthDate = profile?.dateOfBirth?.take(10)?.let { raw ->
+                runCatching {
+                    SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(raw)?.let {
+                        SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(it)
+                    }
+                }.getOrNull()
+            }.orEmpty()
+            val resolvedGender = when (profile?.gender?.lowercase(Locale.ROOT)) {
+                "male", "laki-laki" -> "Laki-laki"
+                "female", "perempuan" -> "Perempuan"
+                else -> ""
+            }
+            val resolvedIdType = when (profile?.typeIdCard?.lowercase(Locale.ROOT)) {
+                "ktp" -> "KTP"
+                "sim" -> "SIM"
+                else -> ""
+            }
+            val emergency = profile?.emergencyContacts?.firstOrNull()
+
+            _draft.update { draft ->
+                val curP = draft.participant
+                val curE = draft.emergency
+                draft.copy(
+                    participant = curP.copy(
+                        fullName = curP.fullName.ifBlank { resolvedName },
+                        bibName = curP.bibName.ifBlank { resolvedName.trim().take(12) },
+                        email = curP.email.ifBlank { resolvedEmail },
+                        phone = curP.phone.ifBlank { resolvedPhone },
+                        birthDate = curP.birthDate.ifBlank { formattedBirthDate },
+                        gender = curP.gender.ifBlank { resolvedGender },
+                        idCard = curP.idCard.ifBlank { profile?.idCard.orEmpty() },
+                        idCardType = curP.idCardType.ifBlank { resolvedIdType },
+                        bloodType = curP.bloodType.ifBlank { profile?.bloodType.orEmpty() }
+                    ),
+                    emergency = curE.copy(
+                        name = curE.name.ifBlank { emergency?.name.orEmpty() },
+                        relation = curE.relation.ifBlank { emergency?.relationship.orEmpty() },
+                        phone = curE.phone.ifBlank { emergency?.phoneNumber.orEmpty() }
+                    )
+                )
+            }
+        } finally {
+            _profileLoading.value = false
+        }
+    }
+
     fun submitLiveRegistration(onCreated: (String) -> Unit) = viewModelScope.launch {
         val snapshot = _draft.value
         if (snapshot.serverEventId.isBlank() || snapshot.serverCategoryId.isBlank()) return@launch
@@ -81,13 +146,19 @@ class RegistrationViewModel @Inject constructor(
                 .parse(runner.birthDate)?.let {
                     SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(it)
                 } ?: error("Tanggal lahir tidak valid.")
+            val currentProfile = api.profile()
+            val existingPhone = currentProfile.body()?.data?.phoneNumber?.trim()
+            val phoneToSend = if (currentProfile.code() == 200 && existingPhone == runner.phone.trim()) {
+                null
+            } else {
+                runner.phone.trim()
+            }
             val profile = ProfileRequest(
-                runner.fullName.trim(), runner.phone.trim(),
+                runner.fullName.trim(), phoneToSend,
                 if (runner.gender == "Laki-laki") "male" else "female",
                 date, runner.idCard.trim(), runner.idCardType.lowercase(Locale.ROOT), runner.bloodType,
                 listOf(EmergencyContactRequest(emergency.name.trim(), emergency.relation, emergency.phone.trim()))
             )
-            val currentProfile = api.profile()
             val savedProfile = when (currentProfile.code()) {
                 200 -> api.updateProfile(profile)
                 404 -> api.createProfile(profile)

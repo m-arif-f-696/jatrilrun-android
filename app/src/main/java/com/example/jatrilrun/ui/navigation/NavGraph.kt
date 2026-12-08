@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import com.example.jatrilrun.ui.screens.auth.LoginScreen
 import com.example.jatrilrun.ui.screens.auth.RegisterScreen
 import com.example.jatrilrun.ui.screens.home.HomeScreen
+import com.example.jatrilrun.ui.screens.splash.SplashScreen
 import com.example.jatrilrun.ui.screens.payment.PaymentScreen
 import com.example.jatrilrun.ui.screens.payment.LivePaymentScreen
 import com.example.jatrilrun.ui.screens.auth.ParticipantScreen
@@ -32,10 +33,11 @@ import com.example.jatrilrun.ui.screens.racepass.RacePass
 @Composable
 fun NavGraph(
     navController: NavHostController,
-    startDestination: String = Screen.Home.route
+    startDestination: String = Screen.Splash.route
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf("") }
     var registrationFlow by rememberSaveable { mutableStateOf(false) }
+    var selectedRacePass by remember { mutableStateOf<RacePass?>(null) }
 
     // Satu draft pendaftaran untuk seluruh alur (kategori -> ... -> pembayaran).
     val registration: RegistrationViewModel = hiltViewModel()
@@ -53,6 +55,16 @@ fun NavGraph(
         navController = navController,
         startDestination = startDestination
     ) {
+        composable(Screen.Splash.route) {
+            SplashScreen(
+                onFinished = {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Splash.route) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            )
+        }
         composable(Screen.Login.route) {
             LoginScreen(
                 selectedCategory = selectedCategory.takeIf { registrationFlow },
@@ -102,7 +114,13 @@ fun NavGraph(
                     registrationFlow = true
                     navController.navigate(Screen.Login.route) { launchSingleTop = true }
                 },
-                onOpenRacePass = { navController.navigate(Screen.RacePass.route) },
+                onOpenRacePass = { pass ->
+                    selectedRacePass = pass
+                    navController.navigate(Screen.RacePass.route)
+                },
+                onOpenLivePayment = { registrationId ->
+                    navController.navigate(Screen.LivePayment.createRoute(registrationId))
+                },
                 onLogout = {
                     navController.navigate(Screen.Login.route) {
                         popUpTo(Screen.Home.route) { inclusive = true }
@@ -209,17 +227,24 @@ fun NavGraph(
         }
         composable(Screen.RacePass.route) {
             RacePassScreen(
-                pass = tickets.lastOrNull() ?: RacePass.Sample,
+                pass = selectedRacePass ?: tickets.lastOrNull() ?: RacePass.Sample,
                 onBack = { navController.popBackStack() },
                 onBackToHome = { leaveRegistration() }
             )
         }
         composable(Screen.Participant.route) {
+            val isLoadingProfile by registration.profileLoading.collectAsState()
+            LaunchedEffect(draft.serverEventId) {
+                if (draft.serverEventId.isNotBlank()) {
+                    registration.loadServerProfileIfNeeded()
+                }
+            }
             // Langkah pertama: back membuka bottom sheet "Tinggalkan pendaftaran?" (Figma 07).
             RegistrationExitGuard(onExit = { leaveRegistration() }) { requestExit ->
                 ParticipantScreen(
                     initial = draft.participant,
                     requiresServerProfile = draft.serverEventId.isNotBlank(),
+                    isLoadingProfile = isLoadingProfile,
                     onBack = requestExit,
                     onContinue = { form ->
                         registration.saveParticipant(form)

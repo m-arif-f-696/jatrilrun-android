@@ -12,14 +12,20 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
 import com.example.jatrilrun.R
 import com.example.jatrilrun.ui.theme.JatrilrunTheme
 import com.example.jatrilrun.ui.theme.JrShapes
@@ -169,6 +175,37 @@ internal fun EventPhoto(resource: Int, modifier: Modifier) {
 }
 
 @Composable
+internal fun EventBannerImage(
+    imageUrl: String?,
+    fallbackResource: Int,
+    modifier: Modifier
+) {
+    if (imageUrl.isNullOrBlank()) {
+        EventPhoto(fallbackResource, modifier)
+        return
+    }
+    val context = LocalContext.current
+    val imageLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .components { add(SvgDecoder.Factory()) }
+            .build()
+    }
+    val fallback = painterResource(fallbackResource)
+    AsyncImage(
+        model = ImageRequest.Builder(context)
+            .data(imageUrl)
+            .crossfade(true)
+            .build(),
+        imageLoader = imageLoader,
+        contentDescription = null,
+        placeholder = fallback,
+        error = fallback,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+    )
+}
+
+@Composable
 internal fun EventListingCard(
     event: TrailEvent,
     onClick: (() -> Unit)?,
@@ -184,7 +221,7 @@ internal fun EventListingCard(
     ) {
         if (compact) {
             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                EventPhoto(photo, Modifier.width(88.dp).height(104.dp))
+                EventBannerImage(event.imageUrl, photo, Modifier.width(88.dp).height(104.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     EventText(event.title, JatrilrunTheme.typography.label)
                     EventCaption("$date · $location")
@@ -195,7 +232,7 @@ internal fun EventListingCard(
             }
         } else {
             Column {
-                EventPhoto(photo, Modifier.fillMaxWidth().height(168.dp))
+                EventBannerImage(event.imageUrl, photo, Modifier.fillMaxWidth().height(168.dp))
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!home) {
                         EventBadge(
@@ -256,6 +293,7 @@ internal fun EventLink(text: String, onClick: () -> Unit, modifier: Modifier = M
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EventChips(
     labels: List<String>,
@@ -263,19 +301,31 @@ internal fun EventChips(
     fill: Boolean = true,
     onSelect: (String) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         labels.forEach { label ->
             val active = label == selected
             val colors = JatrilrunTheme.colors
             Surface(
-                modifier = (if (fill) Modifier.weight(1f) else Modifier.widthIn(min = 106.dp)).heightIn(min = 44.dp)
+                modifier = Modifier
+                    .widthIn(min = if (fill) 64.dp else 106.dp)
+                    .heightIn(min = 44.dp)
                     .selectable(active, role = Role.RadioButton) { onSelect(label) },
                 shape = JrShapes.Pill,
                 color = if (active) colors.secondaryAccent else colors.backgroundPrimary,
                 border = BorderStroke(1.dp, if (active) colors.actionPrimary else FieldBorder)
             ) {
-                Box(Modifier.padding(horizontal = 6.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                    EventText(label, JatrilrunTheme.typography.label, if (active) colors.textBrand else colors.textSecondary)
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = label,
+                        style = JatrilrunTheme.typography.label,
+                        color = if (active) colors.textBrand else colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }

@@ -3,9 +3,11 @@ package com.example.jatrilrun.data.remote.api
 import com.example.jatrilrun.data.remote.dto.AuthResponse
 import com.example.jatrilrun.data.remote.dto.LoginRequest
 import com.example.jatrilrun.data.remote.dto.RegisterRequest
+import com.example.jatrilrun.data.remote.dto.CategoryTypeListResponse
 import com.example.jatrilrun.data.remote.dto.EventListResponse
 import com.example.jatrilrun.data.remote.dto.EventDetailResponse
 import com.example.jatrilrun.data.remote.dto.ProfileRequest
+import com.example.jatrilrun.data.remote.dto.ProfileResponse
 import com.example.jatrilrun.data.remote.dto.RegistrationRequest
 import com.example.jatrilrun.data.remote.dto.RegistrationResponse
 import com.example.jatrilrun.data.remote.dto.RegistrationListResponse
@@ -24,6 +26,7 @@ import retrofit2.http.Path
 import retrofit2.http.PATCH
 import retrofit2.http.Multipart
 import retrofit2.http.Part
+import retrofit2.http.Query
 
 interface ApiService {
     @POST("api/auth/signin")
@@ -39,13 +42,20 @@ interface ApiService {
     suspend fun logout(): Response<ResponseBody>
 
     @GET("api/events")
-    suspend fun events(): Response<EventListResponse>
+    suspend fun events(
+        @Query("status") status: String? = null,
+        @Query("phase") phase: String? = null,
+        @Query("per_page") perPage: Int? = null
+    ): Response<EventListResponse>
 
     @GET("api/events/{slug}")
     suspend fun event(@Path("slug") slug: String): Response<EventDetailResponse>
 
+    @GET("api/categories-type")
+    suspend fun categoryTypes(): Response<CategoryTypeListResponse>
+
     @GET("api/profiles/me")
-    suspend fun profile(): Response<ResponseBody>
+    suspend fun profile(): Response<ProfileResponse>
 
     @POST("api/profiles/me")
     suspend fun createProfile(@Body request: ProfileRequest): Response<ResponseBody>

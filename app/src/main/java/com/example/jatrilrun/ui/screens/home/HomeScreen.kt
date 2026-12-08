@@ -16,6 +16,7 @@ import com.example.jatrilrun.ui.components.JrBottomNavigationBar
 import com.example.jatrilrun.ui.screens.event.*
 import com.example.jatrilrun.data.remote.dto.CategoryDto
 import com.example.jatrilrun.data.remote.dto.EventDto
+import com.example.jatrilrun.ui.screens.racepass.RacePass
 import com.example.jatrilrun.ui.screens.tickets.TicketsScreen
 import com.example.jatrilrun.ui.screens.tickets.TicketsViewModel
 import com.example.jatrilrun.ui.screens.tickets.ServerTicketsPanel
@@ -42,7 +43,8 @@ fun HomeScreen(
     onNavigateToLogin: (String) -> Unit,
     onNavigateToServerRegistration: (EventDto, CategoryDto) -> Unit,
     onLogout: () -> Unit,
-    onOpenRacePass: () -> Unit = {},
+    onOpenRacePass: (RacePass?) -> Unit = {},
+    onOpenLivePayment: (String) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val user by viewModel.user.collectAsState()
@@ -81,8 +83,13 @@ fun HomeScreen(
 
     val serverEvents: ServerEventViewModel = hiltViewModel()
     val eventState by serverEvents.state.collectAsState()
+    val categoryTypes by serverEvents.categoryTypes.collectAsState()
     val catalog = remember(eventState) {
         (eventState as? ServerEventState.Ready)?.events.orEmpty().map { it.toListing() }
+    }
+    val categoryTypeNames = remember(categoryTypes, catalog) {
+        categoryTypes.mapNotNull { it.name }.distinct()
+            .ifEmpty { catalog.flatMap { it.distances }.distinct() }
     }
 
     fun openEvent(event: TrailEvent) {
@@ -147,15 +154,21 @@ fun HomeScreen(
             TicketsScreen(
                 tickets = tickets,
                 onBrowse = { openTab(DiscoverRoute.Events) },
-                onOpenPass = { onOpenRacePass() },
+                onOpenPass = { pass -> onOpenRacePass(pass) },
                 bottomBar = { JrBottomNavigationBar(DiscoverRoute.Tickets, ::openTab) },
-                serverContent = { ServerTicketsPanel() }
+                serverContent = {
+                    ServerTicketsPanel(
+                        onOpenRacePass = { pass -> onOpenRacePass(pass) },
+                        onOpenPayment = onOpenLivePayment
+                    )
+                }
             )
         }
         composable(DiscoverRoute.Search) {
             SearchEvents(
                 query = query,
                 recent = recentSearches,
+                categoryTypes = categoryTypeNames,
                 onBack = ::back,
                 onSearch = { term ->
                     query = term
@@ -174,7 +187,7 @@ fun HomeScreen(
             )
         }
         composable(DiscoverRoute.Filter) {
-            FilterEvents(catalog, query, filters, ::back) {
+            FilterEvents(catalog, query, filters, categoryTypeNames, ::back) {
                 filters = it
                 showResults()
             }
